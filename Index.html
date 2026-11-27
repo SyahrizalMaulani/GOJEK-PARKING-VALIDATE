@@ -85,7 +85,7 @@
       </div>
 
       <!-- Settings Button -->
-      <button type="button" id="openSettingsBtn" class="p-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-slate-300 transition">
+      <button type="button" id="openSettingsBtn" title="Setelan API" class="p-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-slate-300 transition">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
@@ -98,7 +98,7 @@
   <main class="flex-1 max-w-md w-full mx-auto p-4 flex flex-col justify-center">
 
     <!-- ==============================================
-         VIEW 0: SETUP URL APPS SCRIPT (JIKA BELUM DISI)
+         VIEW 0: SETUP URL APPS SCRIPT
          ============================================== -->
     <section id="configView" class="hidden bg-slate-800 p-6 rounded-3xl border border-slate-700 shadow-xl space-y-4 my-auto">
       <div class="text-center space-y-2">
@@ -108,7 +108,7 @@
           </svg>
         </div>
         <h2 class="text-xl font-black text-white">Hubungkan Google Sheets</h2>
-        <p class="text-xs text-slate-400">Masukkan Web App URL (/exec) dari Google Apps Script Anda untuk menghubungkan database.</p>
+        <p class="text-xs text-slate-400">Masukkan Web App URL (/exec) dari Google Apps Script Anda.</p>
       </div>
 
       <div class="space-y-3">
@@ -232,7 +232,7 @@
     // Load Saved Google Apps Script URL
     let apiUrl = localStorage.getItem('GAS_API_URL') || '';
 
-    // Inisialisasi Audio Chime (Web Audio API)
+    // Audio Chime (Web Audio API)
     function playSound(isSuccess) {
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -267,7 +267,7 @@
 
     // Simpan API URL
     $('saveApiBtn').addEventListener('click', function() {
-      const val = $('apiUrlInput').value.trim();
+      let val = $('apiUrlInput').value.trim();
       if (!val || !val.startsWith('http')) {
         alert('Masukkan URL Web App Google Apps Script yang valid (berakhiran /exec)!');
         return;
@@ -361,13 +361,12 @@
       html5QrCode = new Html5Qrcode("reader");
 
       const config = {
-        fps: 15, // Smooth 15 fps scanning rate
+        fps: 15,
         qrbox: { width: 220, height: 220 },
         aspectRatio: 1.333333
       };
 
       try {
-        // Otomatis memilih kamera belakang (environment)
         await html5QrCode.start(
           { facingMode: "environment" },
           config,
@@ -375,7 +374,6 @@
           onScanFailure
         );
       } catch (err) {
-        // Fallback jika kamera belakang spesifik gagal
         try {
           await html5QrCode.start({ facingMode: "user" }, config, onScanSuccess, onScanFailure);
         } catch (err2) {
@@ -397,11 +395,9 @@
       if (isProcessingScan) return;
       isProcessingScan = true;
 
-      // Haptic & Chime langsung saat frame terbaca
       playSound(true);
       if (navigator.vibrate) navigator.vibrate(120);
 
-      // Tampilkan badge loading
       $('processingBadge').classList.remove('hidden');
 
       try {
@@ -431,7 +427,6 @@
         showResultPopover(false, 'GAGAL VALIDASI', err.message || err);
       }
 
-      // Auto-resume scanner dalam 2 detik agar siap scan mobil berikutnya
       setTimeout(() => {
         isProcessingScan = false;
         $('scanResultCard').classList.add('hidden');
@@ -439,7 +434,7 @@
     }
 
     function onScanFailure(error) {
-      // Biarkan loop scanner berjalan terus mencari QR di frame berikutnya
+      // Loop berlanjut
     }
 
     function showResultPopover(isOk, title, desc) {
@@ -461,16 +456,18 @@
     }
 
     /* ===================================================
-       3. PANGGIL BACKEND APPS SCRIPT (CORS-SAFE API)
+       3. PANGGIL BACKEND APPS SCRIPT (CORS-SAFE GET METHOD)
        =================================================== */
-    async function callBackendApi(data) {
+    async function callBackendApi(params) {
       if (!apiUrl) throw new Error('URL Google Apps Script belum diisi di Pengaturan.');
 
-      // Gunakan Content-Type: text/plain untuk bypass CORS Preflight OPTIONS di Apps Script
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(data)
+      // Susun parameter URL untuk metode GET
+      const queryParams = new URLSearchParams(params).toString();
+      const targetUrl = apiUrl + (apiUrl.includes('?') ? '&' : '?') + queryParams;
+
+      const response = await fetch(targetUrl, {
+        method: 'GET',
+        redirect: 'follow'
       });
 
       if (!response.ok) {
