@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Gojek Instant | Live Parking Scanner</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            gojek: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#10b981',
+              600: '#008f49',
+              700: '#00733a',
+              800: '#065f2c',
+              900: '#054e24'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- High Performance Live QR Scanner Library (html5-qrcode) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    @keyframes scanLaser {
+      0%, 100% { top: 8%; opacity: 0.8; }
+      50% { top: 88%; opacity: 1; }
+    }
+    .laser-line {
+      position: absolute;
+      left: 6%;
+      right: 6%;
+      height: 3px;
+      background: #10b981;
+      box-shadow: 0 0 12px #10b981, 0 0 4px #fff;
+      animation: scanLaser 2s infinite ease-in-out;
+      border-radius: 9999px;
+    }
+    #reader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+      border-radius: 1.5rem !important;
+    }
+    #reader {
+      border: none !important;
+      background: #0f172a !important;
+    }
+    #reader__scan_region {
+      background: transparent !important;
+    }
+    #reader__dashboard {
+      display: none !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 antialiased min-h-screen flex flex-col justify-between select-none">
+
+  <!-- TOP APP BAR -->
+  <header class="bg-slate-800/90 backdrop-blur border-b border-slate-700/80 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gojek-600 flex items-center justify-center text-white font-black text-lg shadow-md shadow-gojek-600/30">
+        P
+      </div>
+      <div>
+        <h1 class="text-sm font-extrabold text-white leading-tight">Gojek Instant Parking</h1>
+        <p class="text-[11px] text-slate-400">Terminal Leuwipanjang</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- Status Badge -->
+      <div id="statusBadge" class="hidden items-center gap-1.5 bg-emerald-500/10 text-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold border border-emerald-500/20">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="badgeText">Shift Aktif</span>
+      </div>
+
+      <!-- Settings Button -->
+      <button type="button" id="openSettingsBtn" class="p-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-slate-300 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="flex-1 max-w-md w-full mx-auto p-4 flex flex-col justify-center">
+
+    <!-- ==============================================
+         VIEW 0: SETUP URL APPS SCRIPT (JIKA BELUM DISI)
+         ============================================== -->
+    <section id="configView" class="hidden bg-slate-800 p-6 rounded-3xl border border-slate-700 shadow-xl space-y-4 my-auto">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-gojek-600/20 text-gojek-500 border border-gojek-600/30 flex items-center justify-center mx-auto">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+          </svg>
+        </div>
+        <h2 class="text-xl font-black text-white">Hubungkan Google Sheets</h2>
+        <p class="text-xs text-slate-400">Masukkan Web App URL (/exec) dari Google Apps Script Anda untuk menghubungkan database.</p>
+      </div>
+
+      <div class="space-y-3">
+        <label class="block text-xs font-bold uppercase text-slate-400">Web App URL Google Apps Script</label>
+        <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
+          class="w-full text-xs px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-gojek-600 outline-none">
+        <button type="button" id="saveApiBtn"
+          class="w-full bg-gojek-600 hover:bg-gojek-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-gojek-600/20 transition">
+          Simpan & Lanjutkan
+        </button>
+      </div>
+    </section>
+
+    <!-- ==============================================
+         VIEW 1: LOGIN SHIFT (PIN PETUGAS 1 KALI)
+         ============================================== -->
+    <section id="loginView" class="hidden space-y-6 my-auto">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center mx-auto mb-2">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+        </div>
+        <h2 class="text-2xl font-black text-white tracking-tight">Mulai Shift Petugas</h2>
+        <p class="text-xs text-slate-400 max-w-xs mx-auto">Masukkan PIN petugas satu kali. Setelah itu kamera live langsung aktif.</p>
+      </div>
+
+      <div class="bg-slate-800 p-6 rounded-3xl border border-slate-700 shadow-xl space-y-4">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">PIN Petugas Parkir</label>
+          <input type="password" id="staffPinInput" maxlength="10" inputmode="numeric" placeholder="••••••"
+            class="w-full text-center tracking-widest text-2xl font-bold px-4 py-3.5 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-gojek-600 outline-none">
+        </div>
+
+        <button type="button" id="loginBtn"
+          class="w-full bg-gojek-600 hover:bg-gojek-700 active:scale-[0.98] text-white font-extrabold py-4 px-4 rounded-xl shadow-lg shadow-gojek-600/30 flex items-center justify-center gap-2 transition duration-150">
+          <span>Buka Scanner Live</span>
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="loginAlert" class="hidden p-4 rounded-xl text-xs font-bold border"></div>
+    </section>
+
+    <!-- ==============================================
+         VIEW 2: LIVE VIDEO SCANNER (html5-qrcode)
+         ============================================== -->
+    <section id="scannerView" class="hidden flex-1 flex flex-col justify-between space-y-4">
+      
+      <!-- Top Widget Counter -->
+      <div class="flex items-center justify-between bg-slate-800/80 px-4 py-3 rounded-2xl border border-slate-700/80">
+        <div>
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Shift Ini</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="shiftCountText" class="text-2xl font-black text-emerald-400">0</span>
+            <span class="text-xs text-slate-400 font-medium">mobil</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <span id="shiftNameText" class="text-xs font-bold text-slate-300 block">Shift Pos</span>
+          <span class="text-[10px] text-emerald-400 font-bold flex items-center justify-end gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Live 60 FPS
+          </span>
+        </div>
+      </div>
+
+      <!-- Live Video Viewfinder Box -->
+      <div class="relative w-full aspect-[4/3] rounded-3xl overflow-hidden bg-slate-950 border-2 border-slate-700 shadow-2xl">
+        <!-- Video Stream Holder -->
+        <div id="reader" class="w-full h-full"></div>
+
+        <!-- Viewfinder Overlay & Laser Guide -->
+        <div id="overlayBox" class="absolute inset-0 pointer-events-none flex items-center justify-center">
+          <div class="relative w-3/4 aspect-square max-w-[240px] border-2 border-emerald-400 rounded-2xl shadow-[0_0_0_9999px_rgba(15,23,42,0.6)]">
+            <div class="laser-line"></div>
+          </div>
+        </div>
+
+        <!-- Processing Indicator Badge -->
+        <div id="processingBadge" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-slate-900/90 backdrop-blur text-emerald-400 text-xs font-bold px-4 py-2 rounded-full border border-emerald-500/30 flex items-center gap-2 shadow-lg">
+          <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+          <span>Memvalidasi QR...</span>
+        </div>
+      </div>
+
+      <!-- Result Card (Pop-up Popover saat QR Terbaca) -->
+      <div id="scanResultCard" class="hidden p-5 rounded-2xl border transition-all duration-200">
+        <div class="flex items-start gap-3">
+          <div id="resultIcon" class="p-2.5 rounded-xl text-white"></div>
+          <div class="flex-1">
+            <h3 id="resultTitle" class="text-base font-extrabold leading-tight"></h3>
+            <p id="resultDesc" class="text-xs mt-1 leading-relaxed text-slate-300 font-medium whitespace-pre-line"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls & Logout -->
+      <div class="pt-2 flex items-center justify-between">
+        <span class="text-[11px] text-slate-500 font-medium">Arahkan kartu ke kotak hijau</span>
+        <button type="button" id="logoutBtn" class="text-xs font-bold text-rose-400 hover:text-rose-300 px-3 py-1.5 rounded-lg hover:bg-rose-500/10 transition">
+          ✕ Akhiri Shift
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="p-3 text-center text-[11px] text-slate-500 border-t border-slate-800 bg-slate-900/90">
+    Gojek Instant Parking · Live GitHub Pages Client
+  </footer>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let activePin = null;
+    let html5QrCode = null;
+    let isProcessingScan = false;
+
+    // Load Saved Google Apps Script URL
+    let apiUrl = localStorage.getItem('GAS_API_URL') || '';
+
+    // Inisialisasi Audio Chime (Web Audio API)
+    function playSound(isSuccess) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (isSuccess) {
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1320, ctx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.2, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.25);
+        } else {
+          osc.frequency.setValueAtTime(240, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.2);
+        }
+      } catch (_) {}
+    }
+
+    // Cek apakah API URL sudah terpasang
+    if (!apiUrl) {
+      $('configView').classList.remove('hidden');
+    } else {
+      $('loginView').classList.remove('hidden');
+    }
+
+    // Simpan API URL
+    $('saveApiBtn').addEventListener('click', function() {
+      const val = $('apiUrlInput').value.trim();
+      if (!val || !val.startsWith('http')) {
+        alert('Masukkan URL Web App Google Apps Script yang valid (berakhiran /exec)!');
+        return;
+      }
+      apiUrl = val;
+      localStorage.setItem('GAS_API_URL', apiUrl);
+      $('configView').classList.add('hidden');
+      $('loginView').classList.remove('hidden');
+    });
+
+    $('openSettingsBtn').addEventListener('click', function() {
+      $('apiUrlInput').value = apiUrl;
+      $('loginView').classList.add('hidden');
+      $('scannerView').classList.add('hidden');
+      $('configView').classList.remove('hidden');
+      stopLiveScanner();
+    });
+
+    /* ===================================================
+       1. LOGIN SHIFT (VERIFIKASI PIN SEKALI KE APPS SCRIPT)
+       =================================================== */
+    $('loginBtn').addEventListener('click', async function() {
+      const pin = $('staffPinInput').value.trim();
+      if (!pin) {
+        $('staffPinInput').focus();
+        return showLoginAlert('Masukkan PIN petugas terlebih dahulu.', false);
+      }
+
+      $('loginBtn').disabled = true;
+      $('loginBtn').innerHTML = '<span>Memverifikasi PIN...</span>';
+      $('loginAlert').classList.add('hidden');
+
+      try {
+        const res = await callBackendApi({ action: 'verifyPin', pin: pin });
+        $('loginBtn').disabled = false;
+        $('loginBtn').innerHTML = '<span>Buka Scanner Live</span>';
+
+        if (res.ok) {
+          activePin = pin;
+          $('loginView').classList.add('hidden');
+          $('scannerView').classList.remove('hidden');
+          $('statusBadge').classList.remove('hidden');
+          $('statusBadge').classList.add('flex');
+          playSound(true);
+          startLiveScanner();
+        } else {
+          activePin = null;
+          $('staffPinInput').value = '';
+          $('staffPinInput').focus();
+          showLoginAlert(res.message || 'PIN Petugas Salah! Akses ditolak.', false);
+          playSound(false);
+          if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+        }
+      } catch (err) {
+        $('loginBtn').disabled = false;
+        $('loginBtn').innerHTML = '<span>Buka Scanner Live</span>';
+        showLoginAlert('Gagal terhubung ke Google Sheets: ' + (err.message || err), false);
+      }
+    });
+
+    function showLoginAlert(msg, isGood) {
+      const el = $('loginAlert');
+      el.classList.remove('hidden');
+      el.className = isGood 
+        ? 'p-4 rounded-xl text-xs font-bold border bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+        : 'p-4 rounded-xl text-xs font-bold border bg-rose-500/10 border-rose-500/30 text-rose-400';
+      el.textContent = msg;
+    }
+
+    $('logoutBtn').addEventListener('click', function() {
+      if (confirm('Yakin ingin mengakhiri shift jaga?')) {
+        stopLiveScanner();
+        activePin = null;
+        $('staffPinInput').value = '';
+        $('scannerView').classList.add('hidden');
+        $('loginView').classList.remove('hidden');
+        $('statusBadge').classList.add('hidden');
+        $('statusBadge').classList.remove('flex');
+        $('scanResultCard').classList.add('hidden');
+      }
+    });
+
+    /* ===================================================
+       2. LIVE VIDEO SCANNER DENGAN html5-qrcode
+       =================================================== */
+    async function startLiveScanner() {
+      if (html5QrCode) {
+        try { await html5QrCode.stop(); } catch (_) {}
+      }
+
+      html5QrCode = new Html5Qrcode("reader");
+
+      const config = {
+        fps: 15, // Smooth 15 fps scanning rate
+        qrbox: { width: 220, height: 220 },
+        aspectRatio: 1.333333
+      };
+
+      try {
+        // Otomatis memilih kamera belakang (environment)
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          config,
+          onScanSuccess,
+          onScanFailure
+        );
+      } catch (err) {
+        // Fallback jika kamera belakang spesifik gagal
+        try {
+          await html5QrCode.start({ facingMode: "user" }, config, onScanSuccess, onScanFailure);
+        } catch (err2) {
+          alert('Gagal membuka kamera live: ' + err2);
+        }
+      }
+    }
+
+    function stopLiveScanner() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          html5QrCode.clear();
+        }).catch(() => {});
+      }
+    }
+
+    // Callback saat QR berhasil terdeteksi kamera
+    async function onScanSuccess(decodedText) {
+      if (isProcessingScan) return;
+      isProcessingScan = true;
+
+      // Haptic & Chime langsung saat frame terbaca
+      playSound(true);
+      if (navigator.vibrate) navigator.vibrate(120);
+
+      // Tampilkan badge loading
+      $('processingBadge').classList.remove('hidden');
+
+      try {
+        const res = await callBackendApi({
+          action: 'validate',
+          qr: decodedText,
+          pin: activePin,
+          source: 'Live Scanner (GitHub Pages)'
+        });
+
+        $('processingBadge').classList.add('hidden');
+
+        if (res.ok) {
+          playSound(true);
+          $('shiftCountText').textContent = res.shiftCount;
+          $('shiftNameText').textContent = res.shift;
+          showResultPopover(true, 'KARTU #' + res.card + ' VALID', 
+            'GRATIS PARKIR • ' + res.time + '\nShift: ' + res.shift + ' (' + res.shiftCount + ' mobil)\nSilakan ambil kartu & lepaskan driver.');
+        } else {
+          playSound(false);
+          if (navigator.vibrate) navigator.vibrate([150, 100, 150]);
+          showResultPopover(false, 'VALIDASI DITOLAK', res.message);
+        }
+      } catch (err) {
+        $('processingBadge').classList.add('hidden');
+        playSound(false);
+        showResultPopover(false, 'GAGAL VALIDASI', err.message || err);
+      }
+
+      // Auto-resume scanner dalam 2 detik agar siap scan mobil berikutnya
+      setTimeout(() => {
+        isProcessingScan = false;
+        $('scanResultCard').classList.add('hidden');
+      }, 2200);
+    }
+
+    function onScanFailure(error) {
+      // Biarkan loop scanner berjalan terus mencari QR di frame berikutnya
+    }
+
+    function showResultPopover(isOk, title, desc) {
+      const card = $('scanResultCard');
+      card.classList.remove('hidden');
+
+      if (isOk) {
+        card.className = 'p-4 rounded-2xl border bg-emerald-500/10 border-emerald-500/40 text-emerald-300 shadow-xl';
+        $('resultIcon').className = 'p-2 rounded-xl bg-emerald-600 text-white shadow-md shadow-emerald-600/30';
+        $('resultIcon').innerHTML = '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>';
+      } else {
+        card.className = 'p-4 rounded-2xl border bg-rose-500/10 border-rose-500/40 text-rose-300 shadow-xl';
+        $('resultIcon').className = 'p-2 rounded-xl bg-rose-600 text-white shadow-md shadow-rose-600/30';
+        $('resultIcon').innerHTML = '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"/></svg>';
+      }
+
+      $('resultTitle').textContent = title;
+      $('resultDesc').textContent = desc;
+    }
+
+    /* ===================================================
+       3. PANGGIL BACKEND APPS SCRIPT (CORS-SAFE API)
+       =================================================== */
+    async function callBackendApi(data) {
+      if (!apiUrl) throw new Error('URL Google Apps Script belum diisi di Pengaturan.');
+
+      // Gunakan Content-Type: text/plain untuk bypass CORS Preflight OPTIONS di Apps Script
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(data)
+      });
+
+      if (!response.ok) {
+        throw new Error('HTTP Status ' + response.status);
+      }
+
+      const json = await response.json();
+      return json;
+    }
+  </script>
+</body>
+</html>
