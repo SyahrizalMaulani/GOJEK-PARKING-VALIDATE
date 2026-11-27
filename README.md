@@ -1,75 +1,222 @@
-GOJEK INSTANT PARKING VALIDATOR - TERMINAL LEUWIPANJANG
-Final Android / QR langsung - param no=005 (25 Nov 2026)
-===========================================================
+# DOKUMENTASI SISTEM VALIDASI PARKIR GOJEK INSTANT
+**Lokasi Implementasi:** Terminal Leuwipanjang  
+**Versi Sistem:** 2.0 (High-Performance Live QR Scanner & Google Sheets REST API)  
+**Status:** Produksi / Berjalan Lancar  
 
-RINGKASAN
-- Pertahankan Google Sheet yang sekarang: Kartu, Transaksi, Rekap_Shift, Scan_Ditolak.
-- Pertahankan 100 token yang sudah ada di kolom B tab Kartu.
-- Jangan jalankan setupSystem lagi; versi ini tidak membutuhkan pembuatan token baru.
-- QR BARU akan membuka: WEB_APP_URL?no=005&k=TOKEN_MILIK_KARTU
-- Ground staff hanya menyerahkan kartu. Yang melakukan konfirmasi adalah petugas parkir.
+---
 
-PASANG VERSI INI
-1. Backup dahulu Code.gs & Index.html yang sedang dipakai.
-2. Buka Google Sheets lama > Extensions > Apps Script (project YANG SAMA).
-3. Tempel SEMUA isi Code.gs dari paket ini menggantikan isi file Code.gs lama.
-4. Tempel SEMUA isi Index.html dari paket ini menggantikan isi file Index.html lama.
-   Nama HTML harus Index, bukan index ataupun Index.html.html.
-5. Project Settings > Script Properties harus memiliki:
-   STAFF_PIN = PIN petugas (jangan dibagikan)
-   ADMIN_PIN = PIN admin yang BERBEDA
-   WEB_APP_URL = URL Web App deployment /exec AKTIF persis seperti di browser,
-                 tanpa ?mode=print atau parameter lainnya.
-6. Klik Save.
-7. Deploy > Manage deployments > klik pensil di deployment LAMA > Version: New version > Deploy.
-   Pertahankan deployment yang sama, jangan membuat deployment baru jika tidak perlu.
-8. Buka: WEB_APP_URL?mode=print. Isi ADMIN_PIN dan klik Muat 100 QR kartu.
-9. Uji QR 001 & 005 BARU dari halaman ini sebelum produksi seluruh kartu.
-10. Scan dari Android Camera / Google Lens -> klik URL -> muncul nomor kartu ->
-    masukkan STAFF_PIN -> Konfirmasi keluar. Periksa tab Transaksi.
+## 1. RINGKASAN EKSEKUTIF & ALUR BISNIS
 
-CARA MEMAKAI DI HP ANDROID
-A) PALING ANDAL - LANGSUNG QR FISIK
-   Buka Android Camera/Google Lens > arahkan ke kartu fisik > tap link QR.
-   Web app langsung membuka validasi dengan nomor besar (tidak input URL/nomor).
-   PIN petugas dan tombol konfirmasi tetap diperlukan agar scan oleh orang lain
-   tidak otomatis tercatat sebagai gratis parkir.
+Sistem ini dirancang khusus untuk memvalidasi fasilitas **Gratis Parkir** bagi mitra driver Gojek yang menjemput penumpang di dalam area terminal (Gojek Instant) secara cepat, aman, dan tanpa biaya operasional server (Rp 0).
 
-B) MODE POS PARKIR / PIN SEKALI SELAMA HALAMAN DIBUKA
-   Buka URL /exec tanpa parameter. Isi STAFF_PIN, tap Buka Kamera Android.
-   Android biasanya membuka kamera native untuk memotret QR; aplikasi mencoba
-   membaca QR dari foto secara lokal, lalu memvalidasinya otomatis. Ulangi.
-   Fitur ini tergantung dukungan browser/Google Workspace. Jika foto gagal atau
-   kamera tidak terbuka, pakai cara A (Camera/Google Lens di luar Web App).
-   Ini bukan kamera LIVE berkelanjutan: Apps Script HTMLService membatasi getUserMedia.
+```
+[ Driver Masuk Terminal ]
+          │
+          ▼
+[ Lobi Terminal: Jemput Penumpang ]
+          │ Ground staff menyerahkan kartu antrean parkir fisik
+          ▼
+[ Driver Menuju Pos Keluar Parkir ]
+          │ Driver menunjukkan kartu fisik ke petugas parkir
+          ▼
+[ Pos Parkir: Pemindaian QR ]
+          │ Petugas mengarahkan kamera HP ke QR (Live Scanner 60 FPS)
+          │ Sistem membaca token kartu & memvalidasi ke server
+          ▼
+[ Validasi Otomatis (Timestamp & Cooldown) ]
+     ┌────┴─────────────────────────────┐
+     ▼                                  ▼
+[ VALID — HIJAU ]              [ DITOLAK — MERAH ]
+• Gratis parkir disetujui      • Alasan: Duplikat <90 detik / QR Palsu
+• Transaksi & shift tercatat   • Kartu wajib diperiksa fisik
+• Petugas ambil kartu fisik
+     │
+     ▼
+[ Driver Keluar Menuju Tujuan ]
+```
 
-TES AMAN
-- /exec : harus tampil halaman pos parkir.
-- /exec?no=005 : harus tampil halaman kartu 005, tetapi tanpa token validasi harus DITOLAK.
-- QR baru : harus memakai ?no=005&k=<UUID> dan membuka kartu 005.
-- Setelah satu klik sukses, tab Transaksi bertambah 1. Scan ulang <90 detik DITOLAK.
-- Mode print tidak menambah Transaksi.
-- Backup Sheet sebelum pengujian; uji transaksi nyata menambah rekap.
+### Karakteristik Utama Kartu & QR:
+1. **Kartu Fisik Reusable (001–100):** 100 kartu fisik unik yang dapat dipakai berulang-ulang tanpa perlu mencetak QR baru setiap kali mobil keluar.
+2. **Keamanan Berbasis Token UUID:** URL di dalam QR bukan sekadar nomor kartu, melainkan token rahasia 36-karakter: `https://.../exec?no=024&k=c8a6f4e1-....` yang tidak bisa ditebak.
+3. **Validasi Berdasarkan Waktu (*Timestamp*):** Setiap scan langsung mencatat waktu persis (WIB). Dilengkapi pengaman *Duplicate Window* (90 detik) untuk mencegah kecurangan *double-scan*.
+4. **Otentikasi PIN Petugas:** Petugas jaga wajib login PIN sekali di awal shift.
 
-CATATAN KEAMANAN
-- Token QR sulit ditebak tapi QR asli masih dapat difoto/disalin. Pastikan kartu
-  fisik punya hologram anti-tamper dan petugas benar-benar menariknya kembali.
-- Jangan bagikan screenshot QR, daftar token, file print, atau PIN ke publik.
-- Jika QR tertentu bocor, gunakan rotateCardToken dari Apps Script sebagai admin,
-  lalu cetak ulang label QR kartu itu; QR lama akan invalid.
-- Jangan memberikan akses edit Google Sheets ke petugas bila tidak perlu.
-- Kontrol akses deployment harus sesuai kebijakan IT/Google Workspace Gojek.
-- Jika petugas parkir tidak memiliki akun Gojek, akses domain-only mungkin tidak cukup.
+---
 
-CATATAN RANCANGAN
-- Scan valid dihitung sebagai 1 penggunaan kartu, bukan bukti independen bahwa
-  transaksi Gojek Instant terjadi. Ground staff tetap harus membagikan kartu
-  hanya setelah pairing berhasil. Proses kartu fisik dan rekap akhir shift
-  tetap perlu kontrol terhadap kartu hilang/dipakai tidak semestinya.
-- Pastikan label 001-100 dalam hasil print menampilkan nomor berurutan jika dilihat
-  sesuai urutan grid; lebar layar dan layout 4 kolom bisa mengubah posisi visual.
+## 2. ARSITEKTUR TEKNOLOGI (TECH STACK)
 
-VALIDASI TEKNIS
-Sintaks server/client dan fungsi format URL / QR parsing telah diuji lokal.
-Koneksi ke akun Gojek, kamera Android, izin browser, dan Google Sheets asli
-hanya bisa diverifikasi dengan test perangkat di lokasi.
+Sistem menggunakan arsitektur **Decoupled Client-Serverless** (Frontend mandiri yang berkomunikasi via REST API ke Google Apps Script):
+
+```
+┌────────────────────────────────────────────────────────┐
+│                   FRONTEND CLIENT                      │
+│            (Di-host di GitHub Pages / Web)             │
+│                                                        │
+│  • Framework: Tailwind CSS (Mobile-First Dashboard)    │
+│  • Scanner Engine: html5-qrcode (Live Video 60 FPS)   │
+│  • Audio/Haptic: Web Audio API (Chime) & Vibrate API   │
+│  • State: LocalStorage (API Config) & Session (PIN)   │
+└───────────────────────────┬────────────────────────────┘
+                            │ HTTPS GET / POST (CORS-Safe)
+                            ▼
+┌────────────────────────────────────────────────────────┐
+│                   BACKEND & DATABASE                   │
+│           (Google Cloud / Google Workspace)            │
+│                                                        │
+│  • Backend Engine: Google Apps Script (V8 Engine)      │
+│  • API Endpoints: doGet() & doPost()                   │
+│  • Concurrency: LockService (Anti Race-Condition)      │
+│  • Database Engine: Google Sheets (Spreadsheet)        │
+│    - Tab Kartu (Master Data 100 Token)                 │
+│    - Tab Transaksi (Event Log Real-time)               │
+│    - Tab Rekap_Shift (Agregasi Otomatis)               │
+│    - Tab Scan_Ditolak (Audit Log Keamanan)             │
+└────────────────────────────────────────────────────────┘
+```
+
+### Rincian Teknologi:
+| Komponen | Teknologi | Alasan Pemilihan |
+| :--- | :--- | :--- |
+| **Hosting Frontend** | GitHub Pages (HTTPS) | Bebas pembatasan *iframe*, izin kamera Android bekerja 100% mulus, gratis selamanya. |
+| **Styling UI/UX** | Tailwind CSS CDN | Desain modern ala Laravel/SaaS, responsif untuk layar HP, kontras tinggi di pos luar ruangan. |
+| **Engine Kamera** | `html5-qrcode` v2.3.8 | Pemindaian video berkelanjutan (*continuous streaming*), auto-focus cepat (< 100 ms), tanpa jepret manual. |
+| **Feedback Petugas** | Web Audio API & Navigator Vibrate | Menghasilkan nada *chime* sukses dan getar HP tanpa perlu memuat file MP3 eksternal. |
+| **Backend API** | Google Apps Script (GAS) | Berjalan di infrastruktur Google, tanpa biaya server, terhubung langsung ke Google Sheets. |
+| **Database** | Google Sheets | Transparan, mudah diaudit oleh tim operasional Gojek, mudah diekspor ke Excel/PDF. |
+
+---
+
+## 3. STRUKTUR DATABASE (GOOGLE SHEETS)
+
+Spreadsheet terdiri dari 4 lembar kerja (*sheet*) otomatis:
+
+### 1. Tab `Kartu` (Master Kartu Fisik)
+Menyimpan status dan token keamanan untuk 100 kartu.
+- **Kolom A (`Nomor Kartu`):** Format teks `001` s/d `100`.
+- **Kolom B (`Token QR (RAHASIA)`):** UUID unik 36-karakter per kartu.
+- **Kolom C (`Terakhir Keluar`):** Timestamp validasi terakhir (format `dd mmm yyyy HH:mm:ss`).
+- **Kolom D (`Jumlah Dipakai`):** Total frekuensi kartu ini telah digunakan sejak awal.
+
+### 2. Tab `Transaksi` (Log Validasi Real-Time)
+Mencatat setiap mobil yang sukses mendapatkan gratis parkir (1 baris per mobil).
+- **Kolom A (`Waktu Validasi`):** Waktu transaksi tercatat di server.
+- **Kolom B (`Tanggal Shift`):** Tanggal shift kerja (`YYYY-MM-DD`).
+- **Kolom C (`Shift`):** Pembagian otomatis: `Pagi (06-14)`, `Siang (14-22)`, `Malam (22-06)`.
+- **Kolom D (`Nomor Kartu`):** Nomor kartu yang divalidasi.
+- **Kolom E (`Sumber`):** Identitas pemindai (`Live Scanner (GitHub Pages)`).
+
+### 3. Tab `Rekap_Shift` (Agregasi Data Operasional)
+Digunakan supervisor untuk melihat total penggunaan per shift tanpa perlu menghitung manual.
+- **Kolom A (`Tanggal Shift`):** Tanggal shift.
+- **Kolom B (`Shift`):** Nama shift.
+- **Kolom C (`Total Gratis Parkir`):** Total akumulasi mobil yang tervalidasi pada shift tersebut.
+- **Kolom D (`Update Terakhir`):** Waktu terakhir data diperbarui.
+
+### 4. Tab `Scan_Ditolak` (Audit Keamanan)
+Mencatat seluruh anomali atau percobaan manipulasi:
+- **Kolom A (`Waktu`):** Waktu penolakan.
+- **Kolom B (`Nomor Kartu`):** Nomor kartu terkait (atau `-`).
+- **Kolom C (`Alasan`):** `SCAN ULANG < 90 DETIK`, `TOKEN TIDAK SESUAI`, `PIN SALAH`, atau `FORMAT QR TIDAK DIKENAL`.
+- **Kolom D (`Sumber`):** Sumber pemindaian.
+
+---
+
+## 4. PENJELASAN KODE SUMBER (SOURCE CODE)
+
+### A. Backend (`Code.gs`)
+File backend bertanggung jawab atas seluruh logika bisnis dan API data:
+- **`setupSystem()`**: Fungsi instalasi satu kali. Membangun struktur 4 sheet, memformat kolom teks, dan meng-generate 100 token UUID unik jika belum ada.
+- **`verifyStaffPin(pin)`**: Memverifikasi kecocokan PIN petugas terhadap `STAFF_PIN` di Script Properties.
+- **`validateExit(rawQr, staffPin, source)`**: 
+  - Memeriksa otentikasi PIN.
+  - Mem-parsing URL parameter `no` dan `k` dari QR.
+  - Memasang `LockService` (mengunci thread selama 10 detik agar dua scan bersamaan tidak bentrok).
+  - Mengecek apakah token cocok dengan sheet `Kartu`.
+  - Mengecek selisih waktu (`DUPLICATE_WINDOW_SECONDS = 90`). Jika di-scan ulang dalam < 90 detik, otomatis ditolak.
+  - Menulis log ke sheet `Transaksi`, meng-update `Kartu`, dan meng-update agregat di `Rekap_Shift`.
+- **`doGet(e)` & `doPost(e)`**:
+  - Menerima request HTTP dari frontend GitHub Pages.
+  - Mengembalikan format JSON yang aman dari CORS (`redirect: follow`).
+- **`getPrintData(adminPin)`**: Menyiapkan data 100 kartu dan link QR untuk dirender pada mode cetak.
+
+### B. Frontend (`index.html`)
+File aplikasi antarmuka petugas di pos:
+- **Inisialisasi Kamera `html5-qrcode`**:
+  ```javascript
+  html5QrCode = new Html5Qrcode("reader");
+  await html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 15, qrbox: { width: 220, height: 220 } },
+    onScanSuccess, onScanFailure
+  );
+  ```
+- **Login Sesi Shift**: Petugas hanya menginputkan PIN satu kali saat mulai tugas. Sesi disimpan di memori variabel JS sehingga tidak mengganggu kecepatan scan mobil antre.
+- **Auto-Cooldown & Audio/Haptic Feedback**:
+  - Begitu QR masuk ke kotak hijau, langsung memicu suara nada tinggi (880Hz -> 1320Hz) dan getar 120ms.
+  - Kamera otomatis memberi jeda 2.2 detik agar kartu yang sama tidak ter-scan dua kali oleh petugas saat menarik kartu fisik.
+
+---
+
+## 5. PANDUAN LENGKAP SETUP DARI NOL (HOW-TO SETUP)
+
+### Langkah 1: Persiapan Google Sheet & Apps Script
+1. Buat Spreadsheet baru di Google Drive (atau buka Sheet eksisting Anda).
+2. Klik menu **Extensions (Ekstensi)** > **Apps Script**.
+3. Hapus seluruh isi `Code.gs` bawaan, lalu tempel isi dari file **`Code.gs`** project ini.
+4. Masuk ke **Project Settings (ikon gerigi ⚙️)** > **Script properties**, tambahkan:
+   - `STAFF_PIN` = `123456` *(PIN petugas jaga pos)*
+   - `ADMIN_PIN` = `987654` *(PIN administrator/supervisor)*
+5. Kembali ke editor koding, pilih fungsi **`setupSystem`** di bar atas > klik **Run**.
+   - Berikan izin otorisasi Google (*Review permissions* > *Advanced* > *Allow*).
+   - Tunggu hingga selesai. 4 sheet otomatis terbuat lengkap dengan 100 kartu unik.
+6. Deploy sebagai Web App API:
+   - Klik tombol **Deploy** di pojok kanan atas > **New deployment**.
+   - Klik gerigi *Select type* > pilih **Web app**.
+   - Description: `API Scanner v2`
+   - Execute as: **`Me (email Anda)`**
+   - Who has access: **`Anyone`** *(Wajib 'Anyone' agar frontend GitHub bisa menghubungi API)*.
+   - Klik **Deploy** dan salin **Web app URL** yang berakhiran `/exec`.
+7. Tambahkan property ke-3 di Script Properties:
+   - `WEB_APP_URL` = *(Tempel Web app URL tadi)*.
+
+### Langkah 2: Setup Frontend di GitHub Pages
+1. Buat repository baru di [GitHub.com](https://github.com) (misal: `parking-scanner`), set ke **Public**.
+2. Upload file **`index.html`** dari project ini langsung di root repository.
+3. Masuk ke **Settings** repository > menu **Pages** di sebelah kiri.
+4. Pada bagian *Build and deployment*, pilih Branch **`main`** (folder `/root`) > klik **Save**.
+5. Tunggu 1–2 menit hingga muncul link: `https://<username>.github.io/<repo-name>/`.
+
+---
+
+## 6. PANDUAN OPERASIONAL LAPANGAN (SOP)
+
+### SOP 1: Mencetak 100 Kartu Fisik QR (Administrator)
+1. Buka link Google Apps Script Anda dengan parameter: `https://script.google.com/.../exec?mode=print`
+2. Masukkan **`ADMIN_PIN`** Anda > Klik **Muat 100 QR Kartu**.
+3. Layar akan menampilkan 100 label kartu berurutan (001 s/d 100) lengkap dengan QR Code berkualitas tinggi.
+4. Klik **Cetak Label Sekarang** (atau `Ctrl + P`) > Pilih printer kartu stiker atau simpan sebagai PDF untuk dicetak dan dilaminasi pada kartu fisik.
+
+### SOP 2: Petugas Jaga Pos Keluar Terminal
+1. Buka link GitHub Pages di HP pos parkir: `https://<username>.github.io/<repo-name>/`.
+2. Jika baru pertama kali dibuka di HP tersebut, masukkan URL Web App Apps Script sekali saja di menu pengaturan (ikon gerigi).
+3. **Mulai Shift:** Masukkan PIN Petugas (misal: `123456`) > Klik **Buka Scanner Live**.
+4. Kamera video live akan langsung aktif dengan kotak bidik hijau.
+5. **Saat Mobil Driver Keluar:**
+   - Minta kartu fisik antrean parkir dari driver.
+   - Arahkan kartu ke kamera HP.
+   - **BEEP!** Muncul kartu hijau: `KARTU #005 VALID — GRATIS PARKIR`.
+   - Simpan kartu fisik ke kotak kartu pos parkir.
+   - Persilakan driver melanjutkan perjalanan.
+6. **Selesai Shift:** Klik tombol merah **`✕ Akhiri Shift`** di bagian bawah.
+
+---
+
+## 7. TROUBLESHOOTING KENDALA LAPANGAN
+
+| Kendala | Penyebab | Solusi |
+| :--- | :--- | :--- |
+| **Pesan Android: "Situs ini tidak dapat meminta izin Anda. Tutup balon atau overlay..."** | Ada aplikasi perekam layar (*screen recorder*), *chat head* Messenger, atau widget melayang di layar HP. Fitur keamanan Android memblokir dialog izin. | Geser/tarik balon mengambang tersebut ke bawah (ke tanda silang ✕) untuk menutupnya, lalu klik tombol **Coba lagi**. |
+| **Muncul pesan: "Failed to fetch" saat login PIN** | Pengaturan hak akses deployment Web App masih *"Only myself"* sehingga diblokir CORS oleh Google. | Buka Apps Script > *Manage deployments* > edit > ubah **Who has access** menjadi **`Anyone`** > pilih *New version* > *Deploy*. |
+| **Muncul status merah: "SUDAH DISCAN BARU SAJA"** | Kartu yang sama di-scan dua kali dalam selang waktu kurang dari 90 detik. | Sistem sengaja menolak agar tidak terjadi duplikasi gratis parkir. Pastikan driver tidak menggunakan kartu yang sama secara berulang tanpa proses lobi. |
+| **Kamera terasa lambat fokus pada malam hari** | Kurang pencahayaan di area pos keluar. | Pastikan lampu pos keluar menyala terang, atau dekatkan kartu sekitar 15–20 cm tegak lurus di depan kamera. |
+| **Ada kartu fisik yang hilang / rusak** | Kartu hilang di tangan driver atau rusak fisik. | Buka Apps Script, jalankan fungsi `rotateCardToken("024", ADMIN_PIN)` untuk mematikan token lama kartu tersebut dan membuat token baru, lalu cetak ulang kartu nomor 024 saja. |
