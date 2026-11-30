@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+  <title>Gojek Instant | Admin Panel</title>
+  
+  <style>
+    /* CSS RESET */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    body {
+      background-color: #0f172a; color: #f8fafc; line-height: 1.5;
+      min-height: 100vh; min-height: 100dvh;
+      display: flex; flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    svg { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+
+    /* UTILITIES */
+    .hidden { display: none !important; }
+
+    /* FORM & BUTTON */
+    input, select, button { font-family: inherit; -webkit-appearance: none; appearance: none; }
+    input[type="password"], input[type="text"], input[type="url"], select { font-size: 16px !important; }
+    button { cursor: pointer; user-select: none; -webkit-user-select: none; }
+    button:active { transform: scale(0.98); filter: brightness(0.95); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; transform: none !important; }
+
+    /* GRID RESPONSIVE */
+    .cards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; width: 100%; }
+    @media (min-width: 640px) { .cards-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (min-width: 900px) { .cards-grid { grid-template-columns: repeat(4, 1fr); } }
+    @media (min-width: 1200px) { .cards-grid { grid-template-columns: repeat(5, 1fr); } }
+
+    /* CARD ITEM */
+    .card-item {
+      background: #1e293b; border: 1px solid #334155; border-radius: 1rem;
+      padding: 0.875rem; display: flex; flex-direction: column;
+      justify-content: space-between; gap: 0.625rem; text-align: center;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+    }
+
+    /* PRINT */
+    @media print {
+      body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+      header, .admin-toolbar, .no-print, footer { display: none !important; }
+      #adminCardsSection { display: block !important; }
+      .cards-grid { display: grid !important; grid-template-columns: repeat(4, 1fr) !important; gap: 6mm !important; padding: 4mm !important; }
+      .card-item { background: #fff !important; border: 1.5px dashed #475569 !important; box-shadow: none !important; color: #000 !important; page-break-inside: avoid !important; break-inside: avoid !important; padding: 6px !important; }
+      .card-header-badge { background: #008f49 !important; color: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      .card-actions, .card-token-text { display: none !important; }
+      .qr-canvas-holder img, .qr-canvas-holder canvas { width: 120px !important; height: 120px !important; margin: 0 auto !important; }
+    }
+
+    /* PROGRESS MODAL */
+    #zipProgressModal {
+      display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(2,6,23,0.85); backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px); z-index: 9999;
+      align-items: center; justify-content: center; padding: 1rem;
+    }
+  </style>
+
+  <!-- QR Code Generator Library (multi-CDN) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    if (typeof QRCode === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"><\/script>');
+    }
+  </script>
+
+  <!-- JSZip (multi-CDN) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    if (typeof JSZip === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"><\/script>');
+    }
+  </script>
+</head>
+<body>
+
+  <!-- ============================================================
+       MIDDLEWARE: Redirect ke staff jika TIDAK ada session admin
+       dan TIDAK sedang loading; atau redirect jika sudah login.
+       Script ini berjalan SEBELUM render.
+       ============================================================ -->
+  <script>
+    (function middlewareAdmin() {
+      // Middleware: jika session admin expired/tidak ada, tampilkan login
+      // Tidak redirect ke staff (admin boleh buka panel ini kapan saja)
+      // Namun jika seseorang LANGSUNG buka URL /admin tanpa session, tampilkan login form saja
+      const today = new Date().toISOString().split('T')[0];
+      try {
+        const sess = JSON.parse(localStorage.getItem('ADMIN_SESSION') || 'null');
+        if (sess && sess.date === today) {
+          // Session valid: akan auto-login di initAdmin()
+          window.__adminAutoLogin = sess;
+        }
+      } catch(_) {}
+    })();
+  </script>
+
+  <!-- TOP APP BAR -->
+  <header style="background:#1e293b; border-bottom:1px solid #334155; padding:0.75rem 1rem; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:40;">
+    <div style="display:flex; align-items:center; gap:0.75rem;">
+      <div style="width:2.25rem; height:2.25rem; border-radius:0.75rem; background:#d97706; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:900; font-size:1.1rem;">A</div>
+      <div>
+        <h1 style="font-size:0.875rem; font-weight:800; color:#ffffff; line-height:1.2;">Admin Panel — Gojek Instant Parking</h1>
+        <p style="font-size:0.75rem; color:#94a3b8;">Terminal Leuwipanjang</p>
+      </div>
+    </div>
+    <div style="display:flex; align-items:center; gap:0.5rem;">
+      <!-- Admin Badge -->
+      <div id="adminBadge" style="display:none; align-items:center; gap:0.375rem; padding:0.25rem 0.625rem; border-radius:9999px; font-size:0.7rem; font-weight:700; border:1px solid rgba(245,158,11,0.3); background:rgba(245,158,11,0.15); color:#fbbf24;">
+        <span style="width:0.5rem; height:0.5rem; border-radius:50%; background:#fbbf24; display:inline-block;"></span>
+        <span>Mode Admin</span>
+      </div>
+      <!-- Logout Admin -->
+      <button type="button" id="logoutAdminBtn" style="display:none; background:#334155; border:none; border-radius:0.75rem; padding:0.375rem 0.75rem; font-size:0.7rem; font-weight:700; color:#fb7185;">
+        ✕ Logout
+      </button>
+      <!-- Settings -->
+      <button type="button" id="openSettingsBtn" title="Setelan API" style="background:#334155; border:none; border-radius:0.75rem; padding:0.5rem; display:flex; align-items:center; justify-content:center;">
+        <svg width="20" height="20" fill="none" stroke="#cbd5e1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN -->
+  <main style="flex:1; width:100%; max-width:80rem; margin:0 auto; padding:1rem; display:flex; flex-direction:column;">
+
+    <!-- VIEW: SETUP API URL -->
+    <section id="configView" style="display:none; max-width:28rem; width:100%; margin:auto;">
+      <div style="background:#1e293b; padding:1.5rem; border-radius:1.5rem; border:1px solid #334155; box-shadow:0 20px 25px -5px rgba(0,0,0,0.4);">
+        <div style="text-align:center; margin-bottom:1.25rem;">
+          <div style="width:3rem; height:3rem; border-radius:1rem; background:rgba(217,119,6,0.15); border:1px solid rgba(217,119,6,0.3); color:#fbbf24; display:flex; align-items:center; justify-content:center; margin:0 auto 0.75rem;">
+            <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+          </div>
+          <h2 style="font-size:1.25rem; font-weight:900; color:#fff;">Setup Koneksi Google Sheets</h2>
+          <p style="font-size:0.75rem; color:#94a3b8; margin-top:0.25rem;">Masukkan Web App URL (/exec) dari Google Apps Script.</p>
+        </div>
+        <label style="display:block; font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:0.5rem;">Web App URL</label>
+        <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
+          style="width:100%; padding:0.75rem 1rem; background:#0f172a; border:1px solid #334155; border-radius:0.75rem; color:#fff; outline:none; margin-bottom:0.75rem;">
+        <button type="button" id="saveApiBtn"
+          style="width:100%; padding:0.875rem 1rem; background:#d97706; color:#fff; font-weight:700; border-radius:0.75rem; border:none; font-size:1rem;">
+          Simpan &amp; Lanjutkan
+        </button>
+      </div>
+    </section>
+
+    <!-- VIEW: LOGIN ADMIN -->
+    <section id="adminLoginView" style="display:none; max-width:28rem; width:100%; margin:auto;">
+      <div style="text-align:center; margin-bottom:1.25rem;">
+        <div style="width:3.5rem; height:3.5rem; border-radius:1rem; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.2); color:#fbbf24; display:flex; align-items:center; justify-content:center; margin:0 auto 0.75rem;">
+          <svg width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        </div>
+        <h2 style="font-size:1.5rem; font-weight:900; color:#fff; letter-spacing:-0.025em;">Login Administrator</h2>
+        <p style="font-size:0.75rem; color:#94a3b8; max-width:20rem; margin:0.25rem auto 0;">Masukkan PIN Administrator untuk mengakses panel cetak &amp; ekspor QR Code.</p>
+      </div>
+      <div style="background:#1e293b; padding:1.5rem; border-radius:1.5rem; border:1px solid #334155; box-shadow:0 20px 25px -5px rgba(0,0,0,0.4);">
+        <label style="display:block; font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:0.5rem;">PIN Administrator</label>
+        <input type="password" id="adminPinInput" maxlength="12" placeholder="••••••••"
+          style="width:100%; text-align:center; letter-spacing:0.15em; font-size:1.5rem; font-weight:700; padding:0.875rem 1rem; background:#0f172a; border:1px solid #334155; border-radius:0.75rem; color:#fff; outline:none; margin-bottom:0.75rem;">
+        <button type="button" id="adminLoginBtn"
+          style="width:100%; padding:1rem; background:#d97706; color:#fff; font-weight:800; border-radius:0.75rem; border:none; display:flex; align-items:center; justify-content:center; gap:0.5rem; font-size:1rem;">
+          <span>Buka Panel Admin</span>
+          <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+        </button>
+        <a href="../" style="display:block; text-align:center; margin-top:0.875rem; font-size:0.7rem; color:#94a3b8; text-decoration:none;">← Kembali ke Halaman Petugas</a>
+      </div>
+      <div id="adminLoginAlert" class="hidden" style="margin-top:0.75rem; padding:1rem; border-radius:0.75rem; border:1px solid; font-size:0.75rem; font-weight:700;"></div>
+    </section>
+
+    <!-- VIEW: ADMIN PANEL (Cetak & Ekspor QR) -->
+    <section id="adminPanelView" style="display:none; flex-direction:column; gap:1rem; width:100%;">
+
+      <!-- Admin Toolbar -->
+      <div class="admin-toolbar no-print" style="background:#1e293b; padding:1.25rem; border-radius:1.5rem; border:1px solid #334155;">
+        
+        <!-- Header Row -->
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem; padding-bottom:1rem; border-bottom:1px solid #334155; margin-bottom:1rem;">
+          <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+              <span style="padding:0.125rem 0.625rem; border-radius:9999px; background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.3); color:#fbbf24; font-size:0.65rem; font-weight:900; text-transform:uppercase;">Mode Admin</span>
+              <h2 style="font-size:1rem; font-weight:900; color:#fff;">Cetak &amp; Ekspor QR Code Kartu</h2>
+            </div>
+            <p style="font-size:0.75rem; color:#94a3b8;">
+              Tersedia <span id="adminTotalCardsCount" style="color:#34d399; font-weight:700;">100</span> kartu unik fisik. Cetak ke PDF atau unduh PNG (.zip).
+            </p>
+          </div>
+          <!-- Action Buttons -->
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
+            <button type="button" id="printPdfBtn"
+              style="display:flex; align-items:center; gap:0.5rem; padding:0.625rem 1rem; background:#059669; color:#fff; font-weight:800; border-radius:0.75rem; border:none; font-size:0.75rem;">
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+              <span>Cetak / Simpan PDF</span>
+            </button>
+            <button type="button" id="downloadZipBtn"
+              style="display:flex; align-items:center; gap:0.5rem; padding:0.625rem 1rem; background:#d97706; color:#fff; font-weight:800; border-radius:0.75rem; border:none; font-size:0.75rem;">
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <span>Unduh Semua PNG (.ZIP)</span>
+            </button>
+            <button type="button" id="rotateTokenBtn"
+              style="display:flex; align-items:center; gap:0.5rem; padding:0.625rem 0.875rem; background:#1e3a5f; color:#93c5fd; font-weight:700; border-radius:0.75rem; border:1px solid rgba(147,197,253,0.2); font-size:0.7rem;">
+              <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Rotasi Token Kartu</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Options Row -->
+        <div style="display:grid; grid-template-columns:1fr; gap:0.75rem;">
+          <div style="display:grid; grid-template-columns:1fr; gap:0.75rem;">
+            <!-- Search -->
+            <div>
+              <label style="display:block; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:0.375rem;">Cari Nomor Kartu</label>
+              <div style="position:relative;">
+                <input type="text" id="adminSearchInput" placeholder="Ketik nomor, cth: 005..."
+                  style="width:100%; padding:0.625rem 0.875rem 0.625rem 2.25rem; background:#0f172a; border:1px solid #334155; border-radius:0.75rem; color:#fff; outline:none; font-size:0.75rem;">
+                <svg width="16" height="16" style="position:absolute; left:0.75rem; top:0.75rem; color:#94a3b8;" fill="none" stroke="#94a3b8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              </div>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+            <!-- Format -->
+            <div>
+              <label style="display:block; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:0.375rem;">Format Bulk ZIP</label>
+              <select id="pngFormatSelect" style="width:100%; padding:0.625rem 0.75rem; background:#0f172a; border:1px solid #334155; border-radius:0.75rem; color:#fff; outline:none; font-size:0.75rem;">
+                <option value="both">Label Lengkap &amp; QR Saja</option>
+                <option value="label">Label Kartu Lengkap</option>
+                <option value="qr_only">QR Code Saja (High-Res)</option>
+              </select>
+            </div>
+            <!-- Resolution -->
+            <div>
+              <label style="display:block; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:0.375rem;">Resolusi PNG</label>
+              <select id="resolutionSelect" style="width:100%; padding:0.625rem 0.75rem; background:#0f172a; border:1px solid #334155; border-radius:0.75rem; color:#fff; outline:none; font-size:0.75rem;">
+                <option value="600" selected>HD — 600px (Rekomendasi)</option>
+                <option value="1000">Ultra HD — 1000px</option>
+                <option value="300">Standar — 300px</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tips -->
+        <div style="margin-top:0.75rem; background:#0f172a; border:1px solid rgba(51,65,85,0.6); border-radius:0.75rem; padding:0.75rem; display:flex; align-items:flex-start; gap:0.625rem;">
+          <svg width="16" height="16" style="color:#34d399; margin-top:1px; flex-shrink:0;" fill="none" stroke="#34d399" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <p style="font-size:0.7rem; color:#94a3b8; line-height:1.6;">
+            <strong style="color:#fff;">Tips:</strong> Klik <strong>"Cetak / Simpan PDF"</strong> untuk lembar stiker A4 otomatis 4 kolom. Atau <strong>"Unduh Semua PNG (.ZIP)"</strong> untuk 100 file gambar .png berkualitas tinggi.
+            <span style="color:#fb7185; font-weight:700;"> ⚠ Rotasi Token akan membatalkan QR lama yang sudah dicetak!</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Cards Grid -->
+      <div id="adminCardsSection">
+        <div id="adminCardsGrid" class="cards-grid"></div>
+        <div id="noCardsFound" class="hidden" style="text-align:center; padding:3rem 0; color:#64748b; font-size:0.875rem; font-weight:700;">Nomor kartu tidak ditemukan.</div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="no-print" style="padding:0.75rem; text-align:center; font-size:0.75rem; color:#64748b; border-top:1px solid #1e293b; background:#0f172a;">
+    Gojek Instant Parking · Admin Panel · <a href="../" style="color:#34d399; text-decoration:none;">← Halaman Petugas</a>
+  </footer>
+
+  <!-- PROGRESS MODAL ZIP -->
+  <div id="zipProgressModal">
+    <div style="background:#1e293b; border:1px solid #334155; border-radius:1.5rem; padding:1.5rem; max-width:24rem; width:100%; text-align:center;">
+      <div style="width:3.5rem; height:3.5rem; border-radius:1rem; background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.3); color:#fbbf24; display:flex; align-items:center; justify-content:center; margin:0 auto 1rem;">
+        <svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+      </div>
+      <h3 style="font-size:1rem; font-weight:800; color:#fff; margin-bottom:0.25rem;">Membuat File ZIP...</h3>
+      <p id="zipProgressText" style="font-size:0.75rem; color:#94a3b8; margin-bottom:1rem;">Mengompres QR Code ke PNG...</p>
+      <div style="width:100%; background:#0f172a; border-radius:9999px; height:0.75rem; overflow:hidden; border:1px solid #334155;">
+        <div id="zipProgressBar" style="background:#f59e0b; height:100%; width:0%; transition:width 0.2s;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // KONSTANTA & STATE ADMIN
+    // ============================================================
+    const $ = id => document.getElementById(id);
+    let activeAdminPin = null;
+    let adminCardsData = [];
+    const TODAY = new Date().toISOString().split('T')[0];
+    let apiUrl = localStorage.getItem('GAS_API_URL') || '';
+
+    // ============================================================
+    // SESSION ADMIN (localStorage + expiry harian)
+    // ============================================================
+    function saveAdminSession(pin) {
+      localStorage.setItem('ADMIN_SESSION', JSON.stringify({ pin, date: TODAY }));
+    }
+
+    function clearAdminSession() {
+      localStorage.removeItem('ADMIN_SESSION');
+    }
+
+    // ============================================================
+    // VIEW SWITCHER
+    // ============================================================
+    function showView(viewId) {
+      ['configView', 'adminLoginView', 'adminPanelView'].forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        el.style.display = 'none';
+      });
+      const target = $(viewId);
+      if (target) {
+        target.style.display = viewId === 'adminPanelView' ? 'flex' : 'block';
+      }
+    }
+
+    // ============================================================
+    // INIT ADMIN
+    // ============================================================
+    function initAdmin() {
+      // Cek auto-login dari session
+      if (window.__adminAutoLogin && window.__adminAutoLogin.pin) {
+        const sess = window.__adminAutoLogin;
+        // Session hari ini: langsung muat data admin
+        doAdminLogin(sess.pin);
+        return;
+      }
+
+      // Cek API URL
+      if (!apiUrl) {
+        showView('configView');
+        return;
+      }
+
+      showView('adminLoginView');
+    }
+
+    // ============================================================
+    // API CALL
+    // ============================================================
+    async function callBackendApi(params) {
+      if (!apiUrl) throw new Error('URL Google Apps Script belum diisi.');
+      const qs = new URLSearchParams(params).toString();
+      const targetUrl = apiUrl + (apiUrl.includes('?') ? '&' : '?') + qs;
+      const response = await fetch(targetUrl, { method: 'GET', redirect: 'follow' });
+      if (!response.ok) throw new Error('HTTP Status ' + response.status);
+      return response.json();
+    }
+
+    // ============================================================
+    // SETTINGS
+    // ============================================================
+    $('saveApiBtn').addEventListener('click', function() {
+      const val = $('apiUrlInput').value.trim();
+      if (!val || !val.startsWith('http')) { alert('Masukkan URL valid!'); return; }
+      apiUrl = val;
+      localStorage.setItem('GAS_API_URL', apiUrl);
+      showView('adminLoginView');
+    });
+
+    $('openSettingsBtn').addEventListener('click', function() {
+      $('apiUrlInput').value = apiUrl;
+      showView('configView');
+    });
+
+    // ============================================================
+    // LOGIN ADMIN
+    // ============================================================
+    async function doAdminLogin(pin) {
+      $('adminLoginBtn') && ($('adminLoginBtn').disabled = true);
+      $('adminLoginBtn') && ($('adminLoginBtn').innerHTML = '<span>Memverifikasi & Mengambil 100 QR...</span>');
+      $('adminLoginAlert') && $('adminLoginAlert').classList.add('hidden');
+
+      try {
+        const res = await callBackendApi({ action: 'getPrintData', pin });
+        $('adminLoginBtn') && ($('adminLoginBtn').disabled = false);
+        $('adminLoginBtn') && ($('adminLoginBtn').innerHTML = '<span>Buka Panel Admin</span>');
+
+        if (res.ok && res.cards && res.cards.length > 0) {
+          activeAdminPin = pin;
+          adminCardsData = res.cards;
+          saveAdminSession(pin);
+          $('adminTotalCardsCount').textContent = adminCardsData.length;
+          $('adminBadge').style.display = 'flex';
+          $('logoutAdminBtn').style.display = 'block';
+          showView('adminPanelView');
+          renderAdminCards(adminCardsData);
+        } else {
+          activeAdminPin = null;
+          clearAdminSession();
+          if ($('adminLoginAlert')) {
+            showAdminAlert((res && res.message) || 'PIN Admin salah atau kartu belum digenerate!', false);
+          }
+          showView('adminLoginView');
+        }
+      } catch (err) {
+        $('adminLoginBtn') && ($('adminLoginBtn').disabled = false);
+        $('adminLoginBtn') && ($('adminLoginBtn').innerHTML = '<span>Buka Panel Admin</span>');
+        clearAdminSession();
+        if ($('adminLoginAlert')) showAdminAlert('Gagal memuat kartu: ' + (err.message || err), false);
+        showView('adminLoginView');
+      }
+    }
+
+    $('adminLoginBtn').addEventListener('click', async function() {
+      const pin = $('adminPinInput').value.trim();
+      if (!pin) { $('adminPinInput').focus(); showAdminAlert('Masukkan PIN Administrator.', false); return; }
+      await doAdminLogin(pin);
+    });
+
+    $('adminPinInput').addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') $('adminLoginBtn').click();
+    });
+
+    function showAdminAlert(msg, isGood) {
+      const el = $('adminLoginAlert');
+      el.classList.remove('hidden');
+      el.style.cssText = isGood
+        ? 'display:block; padding:1rem; border-radius:0.75rem; border:1px solid rgba(16,185,129,0.3); background:rgba(16,185,129,0.1); color:#34d399; font-size:0.75rem; font-weight:700; margin-top:0.75rem;'
+        : 'display:block; padding:1rem; border-radius:0.75rem; border:1px solid rgba(244,63,94,0.3); background:rgba(244,63,94,0.1); color:#fb7185; font-size:0.75rem; font-weight:700; margin-top:0.75rem;';
+      el.textContent = msg;
+    }
+
+    // Logout Admin
+    $('logoutAdminBtn').addEventListener('click', function() {
+      if (confirm('Logout dari panel admin?\nSession akan dihapus.')) {
+        clearAdminSession();
+        activeAdminPin = null;
+        adminCardsData = [];
+        $('adminBadge').style.display = 'none';
+        $('logoutAdminBtn').style.display = 'none';
+        $('adminPinInput').value = '';
+        showView('adminLoginView');
+      }
+    });
+
+    // ============================================================
+    // RENDER 100 KARTU
+    // ============================================================
+    function renderAdminCards(cards) {
+      const grid = $('adminCardsGrid');
+      grid.innerHTML = '';
+
+      cards.forEach(card => {
+        const cardEl = document.createElement('div');
+        cardEl.className = 'card-item';
+        cardEl.setAttribute('data-card-num', card.card);
+
+        // Header
+        const headerEl = document.createElement('div');
+        headerEl.className = 'card-header-badge';
+        headerEl.style.cssText = 'background:#008f49; color:#fff; padding:0.25rem 0.75rem; border-radius:0.75rem; font-weight:900; font-size:0.8rem; display:flex; align-items:center; justify-content:space-between;';
+        headerEl.innerHTML = `<span>GOJEK</span><span>#${card.card}</span>`;
+
+        // QR Holder
+        const qrContainer = document.createElement('div');
+        qrContainer.className = 'qr-canvas-holder';
+        qrContainer.style.cssText = 'background:#fff; padding:0.5rem; border-radius:0.75rem; display:inline-block; margin:0 auto;';
+        qrContainer.id = 'qrHolder_' + card.card;
+        new QRCode(qrContainer, { text: card.url, width: 130, height: 130, colorDark: "#000", colorLight: "#fff", correctLevel: QRCode.CorrectLevel.H });
+
+        // Token
+        const infoEl = document.createElement('div');
+        infoEl.className = 'card-token-text';
+        infoEl.style.cssText = 'font-size:0.6rem; color:#94a3b8; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+        infoEl.textContent = 'Token: ' + (card.token ? card.token.substring(0, 14) + '...' : card.card);
+
+        // Actions
+        const actionsEl = document.createElement('div');
+        actionsEl.className = 'card-actions no-print';
+        actionsEl.style.cssText = 'display:flex; flex-direction:column; gap:0.375rem;';
+
+        const btnPngLabel = document.createElement('button');
+        btnPngLabel.type = 'button';
+        btnPngLabel.style.cssText = 'width:100%; padding:0.375rem 0.5rem; background:#059669; color:#fff; border-radius:0.5rem; font-size:0.7rem; font-weight:700; border:none; display:flex; align-items:center; justify-content:center; gap:0.25rem;';
+        btnPngLabel.innerHTML = `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg><span>Label PNG</span>`;
+        btnPngLabel.addEventListener('click', () => downloadLabelPng(card));
+
+        const btnPngQr = document.createElement('button');
+        btnPngQr.type = 'button';
+        btnPngQr.style.cssText = 'width:100%; padding:0.375rem 0.5rem; background:#334155; color:#e2e8f0; border-radius:0.5rem; font-size:0.65rem; font-weight:600; border:none; display:flex; align-items:center; justify-content:center; gap:0.25rem;';
+        btnPngQr.innerHTML = `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg><span>QR PNG</span>`;
+        btnPngQr.addEventListener('click', () => downloadQrPng(card));
+
+        actionsEl.appendChild(btnPngLabel);
+        actionsEl.appendChild(btnPngQr);
+        cardEl.appendChild(headerEl);
+        cardEl.appendChild(qrContainer);
+        cardEl.appendChild(infoEl);
+        cardEl.appendChild(actionsEl);
+        grid.appendChild(cardEl);
+      });
+    }
+
+    // Search/Filter
+    $('adminSearchInput').addEventListener('input', function() {
+      const q = this.value.trim().toLowerCase();
+      const items = document.querySelectorAll('.card-item');
+      let count = 0;
+      items.forEach(el => {
+        const num = el.getAttribute('data-card-num').toLowerCase();
+        const show = !q || num.includes(q);
+        el.style.display = show ? '' : 'none';
+        if (show) count++;
+      });
+      $('noCardsFound').style.display = count === 0 ? 'block' : 'none';
+    });
+
+    // ============================================================
+    // EKSPOR PNG & PDF
+    // ============================================================
+    function generateQrCanvasAsync(text, size) {
+      return new Promise(resolve => {
+        const temp = document.createElement('div');
+        new QRCode(temp, { text, width: size, height: size, colorDark: "#000", colorLight: "#fff", correctLevel: QRCode.CorrectLevel.H });
+        setTimeout(() => resolve(temp.querySelector('canvas')), 30);
+      });
+    }
+
+    function getQrPngDataUrl(qrCanvas, size) {
+      const margin = Math.round(size * 0.08);
+      const canvas = document.createElement('canvas');
+      canvas.width = size + margin * 2; canvas.height = size + margin * 2;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(qrCanvas, margin, margin);
+      return canvas.toDataURL('image/png');
+    }
+
+    function getLabelPngDataUrl(card, qrCanvas, width) {
+      const w = width; const h = Math.round(width * 1.38);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      // Background
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      // Border
+      const bw = Math.round(w * 0.012);
+      ctx.strokeStyle = '#008f49'; ctx.lineWidth = bw;
+      ctx.strokeRect(bw/2, bw/2, w-bw, h-bw);
+      // Header
+      const hH = Math.round(h * 0.16);
+      ctx.fillStyle = '#008f49'; ctx.fillRect(0, 0, w, hH);
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+      ctx.font = `bold ${Math.round(w*0.046)}px system-ui,sans-serif`;
+      ctx.fillText('GOJEK INSTANT PARKING', w/2, Math.round(hH*0.48));
+      ctx.font = `500 ${Math.round(w*0.03)}px system-ui,sans-serif`;
+      ctx.fillText('Terminal Leuwipanjang', w/2, Math.round(hH*0.82));
+      // Card Number Box
+      const nY = Math.round(h*0.18); const nH = Math.round(h*0.1);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(Math.round(w*0.05), nY, Math.round(w*0.9), nH);
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = Math.round(w*0.003);
+      ctx.strokeRect(Math.round(w*0.05), nY, Math.round(w*0.9), nH);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 ${Math.round(w*0.075)}px system-ui,sans-serif`;
+      ctx.fillText(`KARTU #${card.card}`, w/2, nY + Math.round(nH*0.72));
+      // QR
+      const qrS = Math.round(w*0.62); const qrX = Math.round((w-qrS)/2); const qrY = Math.round(h*0.315);
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = Math.round(w*0.004);
+      ctx.strokeRect(qrX-6, qrY-6, qrS+12, qrS+12);
+      ctx.drawImage(qrCanvas, qrX, qrY, qrS, qrS);
+      // Footer
+      ctx.fillStyle = '#008f49';
+      ctx.font = `800 ${Math.round(w*0.042)}px system-ui,sans-serif`;
+      ctx.fillText('GRATIS PARKIR', w/2, Math.round(h*0.88));
+      ctx.fillStyle = '#475569';
+      ctx.font = `600 ${Math.round(w*0.026)}px system-ui,sans-serif`;
+      ctx.fillText('Tunjukkan kartu ini kepada Petugas Parkir', w/2, Math.round(h*0.93));
+      return canvas.toDataURL('image/png');
+    }
+
+    function triggerDownload(dataUrl, filename) {
+      const a = document.createElement('a');
+      a.href = dataUrl; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+
+    async function downloadQrPng(card) {
+      const res = parseInt($('resolutionSelect').value) || 600;
+      const qrCanvas = await generateQrCanvasAsync(card.url, res);
+      triggerDownload(getQrPngDataUrl(qrCanvas, res), `Gojek_QR_Kartu_${card.card}.png`);
+    }
+
+    async function downloadLabelPng(card) {
+      const res = parseInt($('resolutionSelect').value) || 600;
+      const qrCanvas = await generateQrCanvasAsync(card.url, res);
+      triggerDownload(getLabelPngDataUrl(card, qrCanvas, res), `Gojek_Label_Kartu_${card.card}.png`);
+    }
+
+    $('downloadZipBtn').addEventListener('click', async function() {
+      if (!adminCardsData.length) { alert('Data kartu belum dimuat.'); return; }
+      if (typeof JSZip === 'undefined') { alert('Library JSZip belum siap. Pastikan koneksi internet aktif.'); return; }
+
+      const zip = new JSZip();
+      const format = $('pngFormatSelect').value;
+      const res = parseInt($('resolutionSelect').value) || 600;
+
+      $('zipProgressModal').style.display = 'flex';
+      const total = adminCardsData.length;
+
+      for (let i = 0; i < total; i++) {
+        const card = adminCardsData[i];
+        $('zipProgressText').textContent = `Memproses kartu ${i+1} dari ${total} (#${card.card})...`;
+        $('zipProgressBar').style.width = `${Math.round(((i+1)/total)*100)}%`;
+        const qrCanvas = await generateQrCanvasAsync(card.url, res);
+        if (format === 'qr_only' || format === 'both') {
+          zip.file(`Gojek_QR_Kartu_${card.card}.png`, getQrPngDataUrl(qrCanvas, res).replace(/^data:image\/png;base64,/, ''), { base64: true });
+        }
+        if (format === 'label' || format === 'both') {
+          zip.file(`Gojek_Label_Kartu_${card.card}.png`, getLabelPngDataUrl(card, qrCanvas, res).replace(/^data:image\/png;base64,/, ''), { base64: true });
+        }
+      }
+
+      $('zipProgressText').textContent = 'Mengompres file ZIP... Mohon tunggu.';
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipUrl = URL.createObjectURL(zipBlob);
+      triggerDownload(zipUrl, `Gojek_Instant_QR_Kartu_001-${String(total).padStart(3,'0')}.zip`);
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 15000);
+      $('zipProgressModal').style.display = 'none';
+    });
+
+    $('printPdfBtn').addEventListener('click', function() {
+      $('adminSearchInput').value = '';
+      document.querySelectorAll('.card-item').forEach(el => el.style.display = '');
+      $('noCardsFound').style.display = 'none';
+      window.print();
+    });
+
+    // ============================================================
+    // ROTASI TOKEN KARTU (Security Refresh)
+    // ============================================================
+    $('rotateTokenBtn').addEventListener('click', async function() {
+      const cardNum = prompt('Masukkan nomor kartu yang akan dirotasi tokennya (cth: 005):\nATENSI: QR lama akan TIDAK VALID setelah rotasi!');
+      if (!cardNum) return;
+      if (!confirm(`Rotasi token untuk Kartu #${cardNum}?\nQR lama akan tidak berlaku!`)) return;
+
+      try {
+        const res = await callBackendApi({ action: 'rotateCardToken', card: cardNum.trim(), pin: activeAdminPin });
+        if (res.ok) {
+          alert(`✅ Berhasil! Token Kartu #${cardNum} dirotasi.\n${res.message || ''}\n\nMuat ulang data untuk melihat QR baru.`);
+          // Reload data
+          await doAdminLogin(activeAdminPin);
+        } else {
+          alert('❌ Gagal rotasi token: ' + (res.message || 'Unknown error'));
+        }
+      } catch (err) {
+        alert('❌ Error: ' + (err.message || err));
+      }
+    });
+
+    // ============================================================
+    // BOOT
+    // ============================================================
+    window.addEventListener('DOMContentLoaded', initAdmin);
+  </script>
+</body>
+</html>
