@@ -112,7 +112,12 @@ function doGet(e) {
   const mode = ["station", "print"].indexOf(p.mode) >= 0 ? p.mode : p.no || p.k ? "card" : "station";
   const c = /^\d{3}$/.test(String(p.no || "")) ? String(p.no) : "";
   const k = /^[0-9a-f-]{36}$/i.test(String(p.k || "")) ? String(p.k) : "";
-  const page = HtmlService.createTemplateFromFile("Index");
+  let page;
+  try {
+    page = HtmlService.createTemplateFromFile("Index");
+  } catch (_) {
+    page = HtmlService.createTemplateFromFile("index");
+  }
   page.boot = JSON.stringify({ mode, c, k }).replace(/</g, "\\u003c");
   return page.evaluate().setTitle("Gojek Instant | Parking Validator").addMetaTag("viewport", "width=device-width, initial-scale=1");
 }
